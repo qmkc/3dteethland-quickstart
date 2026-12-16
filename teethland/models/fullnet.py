@@ -145,8 +145,6 @@ class FullNet(pl.LightningModule):
         ckpt = single_tooth.pop('checkpoint_path')
         self.single_tooth_model = nn.StratifiedTransformer(
             in_channels=3 + kwargs['in_channels'],
-            # out_channels=[1] + ([1] if is_panoptic or with_attributes else []) + ([None] if with_attributes else []),
-            out_channels=11,
             **single_tooth,
         )
         self.load_ckpt(self.single_tooth_model, ckpt)
@@ -178,7 +176,7 @@ class FullNet(pl.LightningModule):
         if not ckpt:
             return
         
-        ckpt = torch.load(ckpt)['state_dict']
+        ckpt = torch.load(ckpt, weights_only=False)['state_dict']
         
         if isinstance(model, str):
             state_dict = self.__getattr__(model).state_dict()
@@ -325,8 +323,7 @@ class FullNet(pl.LightningModule):
         print('start landmarks')
         # apply NMS selection
         proposals = proposals.batch(keep_idxs)
-        points_offsets = preds[1:]
-        points_offsets = [offsets.batch(keep_idxs) for offsets in points_offsets]
+        points_offsets = [offsets.batch(keep_idxs) for offsets in point_offsets]
 
         # process point-level landmarks
         landmarks_list = []
@@ -558,6 +555,8 @@ class FullNet(pl.LightningModule):
             self.save_segmentation(instances, classes)
             self.save_landmarks(landmarks)
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             return
 
     def save_segmentation(

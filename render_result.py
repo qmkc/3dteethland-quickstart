@@ -1,0 +1,111 @@
+"""Render our own infer.py output (instances + FDI labels + landmarks) as a
+single PNG, similar in spirit to the 'Result' panel in docs/method.png."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import open3d
+import pymeshlab
+import torch
+
+palette = torch.tensor(
+    [
+        [174, 199, 232],
+        [152, 223, 138],
+        [31, 119, 180],
+        [255, 187, 120],
+        [188, 189, 34],
+        [140, 86, 75],
+        [255, 152, 150],
+        [214, 39, 40],
+        [197, 176, 213],
+        [148, 103, 189],
+        [196, 156, 148],
+        [23, 190, 207],
+        [247, 182, 210],
+        [219, 219, 141],
+        [255, 127, 14],
+        [158, 218, 229],
+        [44, 160, 44],
+        [112, 128, 144],
+        [227, 119, 194],
+        [82, 84, 163],
+    ],
+    dtype=torch.uint8,
+)
+
+landmark_colors = {
+    "Mesial": [1.0, 0.0, 0.0],
+    "Distal": [0.0, 0.0, 1.0],
+    "Cusp": [0.0, 1.0, 0.0],
+    "FacialPoint": [1.0, 1.0, 0.0],
+    "OuterPoint": [1.0, 0.0, 1.0],
+    "InnerPoint": [0.0, 1.0, 1.0],
+}
+
+root = Path("data/teeth3ds_sample/01F4JV8X")
+mesh_file = root / "01F4JV8X_upper.obj"
+seg_file = root / "01F4JV8X_upper.json"
+kpt_file = root / "01F4JV8X_upper__kpt.json"
+
+ms = pymeshlab.MeshSet()
+ms.load_new_mesh(str(mesh_file))
+m = ms.current_mesh()
+m.compact()
+vertices = m.vertex_matrix()
+triangles = m.face_matrix()
+
+with open(seg_file) as f:
+    seg = json.load(f)
+instances = np.array(seg["instances"])
+
+mesh = open3d.geometry.TriangleMesh(
+    vertices=open3d.utility.Vector3dVector(vertices),
+    triangles=open3d.utility.Vector3iVector(triangles),
+)
+mesh.compute_vertex_normals()
+
+colors = np.full((vertices.shape[0], 3), 160, dtype=np.uint8)
+for inst in np.unique(instances):
+    if inst < 0:
+        continue
+    colors[instances == inst] = palette[inst % palette.shape[0]].numpy()
+mesh.vertex_colors = open3d.utility.Vector3dVector(colors / 255)
+
+with open(kpt_file) as f:
+    kpt = json.load(f)
+
+spheres = []
+for obj in kpt["objects"]:
+    s = open3d.geometry.TriangleMesh.create_sphere(radius=0.4)
+    s.translate(obj["coord"])
+    s.paint_uniform_color(landmark_colors.get(obj["class"], [0, 0, 0]))
+    s.compute_vertex_normals()
+    spheres.append(s)
+
+renderer = open3d.visualization.rendering.OffscreenRenderer(1600, 1200)
+renderer.scene.set_background([1, 1, 1, 1])
+
+mesh_mat = open3d.visualization.rendering.MaterialRecord()
+mesh_mat.shader = "defaultLit"
+renderer.scene.add_geometry("mesh", mesh, mesh_mat)
+
+sphere_mat = open3d.visualization.rendering.MaterialRecord()
+sphere_mat.shader = "defaultLit"
+for i, s in enumerate(spheres):
+    renderer.scene.add_geometry(f"landmark_{i}", s, sphere_mat)
+
+bbox = mesh.get_axis_aligned_bounding_box()
+center = bbox.get_center()
+extent = bbox.get_extent().max()
+
+center32 = center.astype(np.float32)
+eye = (center + np.array([0, 0, extent * 1.8])).astype(np.float32)
+up = np.array([0, 1, 0], dtype=np.float32)
+renderer.setup_camera(60.0, center32, eye, up)
+
+img = renderer.render_to_image()
+out_path = "render_result.png"
+open3d.io.write_image(out_path, img)
+print("saved", out_path)

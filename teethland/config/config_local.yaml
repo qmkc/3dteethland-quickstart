@@ -1,0 +1,111 @@
+work_dir: 'logs'
+version: local_infer
+seed: 0
+
+model:
+  align:
+    channels_list: [48, 96, 192, 256]
+    depths: [3, 9, 3]
+    heads_list: [6, 12, 24]
+    window_sizes: [0.4, 0.8, 1.6]
+    point_embedding:
+      use: True
+      kpconv_point_influence: 0.04
+      kpconv_ball_radius: 0.1
+    stratified_union: False
+    downsample_ratio: 0.26
+    max_drop_path_prob: 0.3
+    stratified_downsample_ratio: 0.26
+    crpe_bins: 80
+    transformer_lr_ratio: 0.1
+    checkpoint_path: 'checkpoints/3dteethseg_align_all.ckpt'
+    lr: 0.001
+    weight_decay: 0.0001
+    epochs: 1000
+    warmup_epochs: 5
+    do_seg: True
+
+  instseg:
+    channels_list: [48, 96, 192, 256]
+    depths: [3, 9, 3]
+    heads_list: [6, 12, 24]
+    window_sizes: [0.4, 0.8, 1.6]
+    point_embedding:
+      use: True
+      kpconv_point_influence: 0.04
+      kpconv_ball_radius: 0.1
+    stratified_union: False
+    downsample_ratio: 0.26
+    max_drop_path_prob: 0.3
+    stratified_downsample_ratio: 0.26
+    crpe_bins: 80
+    transformer_lr_ratio: 0.1
+    checkpoint_path: 'checkpoints/instseg_full.ckpt'
+    lr: 0.0006
+    weight_decay: 0.0001
+    epochs: 200
+    warmup_epochs: 5
+
+  landmarks:
+    channels_list: [48, 96, 192, 256]
+    out_channels: [1, 4, 4, 4, 4, 4]
+    depths: [3, 9, 3]
+    heads_list: [6, 12, 24]
+    window_sizes: [0.1, 0.2, 0.4]
+    point_embedding:
+      use: True
+      kpconv_point_influence: 0.02
+      kpconv_ball_radius: 0.05
+    stratified_union: False
+    downsample_ratio: 0.26
+    max_drop_path_prob: 0.3
+    stratified_downsample_ratio: 0.26
+    crpe_bins: 80
+    transformer_lr_ratio: 0.1
+    checkpoint_path: 'checkpoints/landmarks_full.ckpt'
+    lr: 0.0006
+    weight_decay: 0.0001
+    epochs: 500
+    warmup_epochs: 5
+
+  proposal_points: 15000
+  dbscan_cfg:
+    max_neighbor_dist: 0.03
+    min_points: 40
+    weighted_cluster: True
+    weighted_average: True
+  do_align: True
+  tta: True
+  stage2_iters: 2
+  post_process_seg: True
+  post_process_labels: False
+
+accumulate_grad_batches: 1
+gradient_clip_norm: 35
+
+out_dir: ''
+datamodule:
+  root: 'data/teeth3ds_sample'
+  landmarks_root: 'data/landmarks_train'
+  regex_filter: ''
+  extensions: ['ply', 'stl', 'obj']
+  fold: null
+  norm: true
+  clean: true
+  val_size: 0.2
+  include_val_as_train: False
+  sampler: 'balanced'
+  batch: null
+  batch_size: 1
+  num_workers: 1
+  pin_memory: True
+  persistent_workers: True
+  uniform_density_voxel_size: [0.025, 0.01]
+  proposal_points: 12000
+  max_proposals: 8
+  m3_as_m2: True
+  distinguish_left_right: false
+  random_partial: False
+  distinguish_upper_lower: False
+  label_as_instance: False
+  with_color: False

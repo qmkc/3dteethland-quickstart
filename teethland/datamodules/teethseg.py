@@ -97,7 +97,7 @@ class TeethSegDataModule(pl.LightningDataModule):
         files: List[Tuple[Path, Path, '...']],
     ) -> Tuple[List[Tuple[Path, Path, '...']]]:
         if len(files) <= 1:
-            return files, []
+            return files, files
         
         # keep the split of a previous stage or run, if validation fold is specified
         if isinstance(self.fold, str):

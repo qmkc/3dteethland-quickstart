@@ -168,3 +168,8 @@ scratch*
 input/
 output/
 preds/
+
+# local inference artifacts (downloaded data, logs, rendered previews)
+data/
+logs/
+render_result.png
