@@ -44,10 +44,14 @@ landmark_colors = {
     "InnerPoint": [0.0, 1.0, 1.0],
 }
 
-root = Path("data/teeth3ds_sample/01F4JV8X")
-mesh_file = root / "01F4JV8X_upper.obj"
-seg_file = root / "01F4JV8X_upper.json"
-kpt_file = root / "01F4JV8X_upper__kpt.json"
+# infer.py writes the segmentation (and a copy of the aligned mesh) under
+# out_dir/STEM/, but the landmarks file flat under out_dir/ -- see
+# FullNet.save_segmentation/save_landmarks in teethland/models/fullnet.py.
+out_dir = Path("quickstart/output")
+scan_dir = out_dir / "01F4JV8X"
+mesh_file = scan_dir / "01F4JV8X_upper.obj"
+seg_file = scan_dir / "01F4JV8X_upper.json"
+kpt_file = out_dir / "01F4JV8X_upper__kpt.json"
 
 ms = pymeshlab.MeshSet()
 ms.load_new_mesh(str(mesh_file))

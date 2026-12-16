@@ -173,3 +173,5 @@ preds/
 data/
 logs/
 render_result.png
+quickstart/*.zip
+quickstart/groundtruth_backup/

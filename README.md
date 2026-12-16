@@ -41,18 +41,11 @@ Finally, run the model with
 python infer.py landmarks --devices DEVICES
 ```
 
-where `DEVICES` can be set to use multiple GPUs for inference. The tooth instance segmentations will be saved next to the scan as `STEM_(lower|upper).json` and the detected landmarks will be saved next to the scan as `STEM_(lower|upper)__kpt.json`.
+where `DEVICES` can be set to use multiple GPUs for inference. By default (`out_dir: ''`), the tooth instance segmentations are saved next to the scan as `STEM_(lower|upper).json` and the detected landmarks are saved next to the scan as `STEM_(lower|upper)__kpt.json`, **overwriting** any file already there with that name (e.g. ground-truth annotations shipped with a dataset). Set `out_dir` in the config to a different directory to write the predictions there instead and leave the input data untouched.
 
 ### Quick test with public sample data
 
-Don't have any scans handy? The [3DTeethLand data wiki](https://www.synapse.org/Synapse:syn57400900/wiki/) links to a small, fully public sample scan (no login or data-use agreement needed) you can run inference on right away:
-
-```bash
-curl -L "https://osf.io/download/vr38s/" -o teeth3ds_sample.zip
-unzip teeth3ds_sample.zip -d data/
-```
-
-This extracts one upper-jaw scan (`data/teeth3ds_sample/01F4JV8X/01F4JV8X_upper.obj`) in the expected `STEM_(lower|upper).obj` naming. Point `root` in `teethland/config/config.yaml` at `data/teeth3ds_sample`, fill in the checkpoint paths, and run the `infer.py` command above.
+Don't have any scans handy? See [`quickstart/README.md`](quickstart/README.md) for a small, fully public sample scan (no login or data-use agreement needed) and a ready-made config (`teethland/config/config_local.yaml`) that writes predictions to `quickstart/output/` instead of overwriting the input.
 
 ## Cite
 

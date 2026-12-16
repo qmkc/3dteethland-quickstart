@@ -83,9 +83,9 @@ model:
 accumulate_grad_batches: 1
 gradient_clip_norm: 35
 
-out_dir: ''
+out_dir: 'quickstart/output'
 datamodule:
-  root: 'data/teeth3ds_sample'
+  root: 'quickstart/input/teeth3ds_sample'
   landmarks_root: 'data/landmarks_train'
   regex_filter: ''
   extensions: ['ply', 'stl', 'obj']
