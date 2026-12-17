@@ -15,14 +15,25 @@ if (-not (Test-Path $envPython)) {
     exit 1
 }
 
-Remove-Item -Recurse -Force quickstart\output\* 2>$null
+# Start from an empty output folder (it doesn't exist yet on a fresh checkout,
+# and with ErrorActionPreference=Stop a missing path would abort the script).
+if (Test-Path quickstart\output) { Remove-Item -Recurse -Force quickstart\output }
+New-Item -ItemType Directory -Force -Path quickstart\output | Out-Null
 
 Write-Host "=== 執行推論（quickstart 範例掃描檔） ==="
 & $envPython infer.py landmarks --config teethland/config/config_local.yaml --devices 1
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "推論失敗（infer.py 回傳代碼 $LASTEXITCODE），請看上面的錯誤訊息。"
+    exit 1
+}
 
 Write-Host ""
 Write-Host "=== 產生渲染圖 ==="
 & $envPython render_result.py
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "產生渲染圖失敗（render_result.py 回傳代碼 $LASTEXITCODE），請看上面的錯誤訊息。"
+    exit 1
+}
 
 Write-Host ""
 Write-Host "完成！結果都在 quickstart\output\ 底下（牙齒分割 .json、關鍵點 __kpt.json、渲染圖 _render.png）。"
