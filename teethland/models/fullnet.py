@@ -625,8 +625,9 @@ class FullNet(pl.LightningModule):
 
         out_name = Path(template['key'][:-4] + '__kpt.json')
         if self.out_dir.name:
-            out_file = self.out_dir / out_name.name
+            out_file = self.out_dir / out_name
         else:
             out_file = self.trainer.datamodule.root / out_name
+        out_file.parent.mkdir(parents=True, exist_ok=True)
         with open(out_file, 'w') as f:
             json.dump(template, f, indent=2)

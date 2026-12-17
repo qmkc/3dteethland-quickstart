@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-click run: executes inference on the quickstart sample scan and
-# renders the result to render_result.png, using the isolated environment
-# install.sh set up under ./.runtime/. Run ./scripts/install.sh first if you haven't.
+# renders the result to a PNG under quickstart/output/, using the isolated
+# environment install.sh set up under ./.runtime/. Run ./scripts/install.sh first if you haven't.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -15,15 +15,15 @@ fi
 
 export PATH="$ENV_PREFIX/bin:$PATH"
 
+rm -rf quickstart/output
+mkdir -p quickstart/output
+
 echo "=== 執行推論（quickstart 範例掃描檔） ==="
 python infer.py landmarks --config teethland/config/config_local.yaml --devices 1
 
 echo
-echo "=== 產生渲染圖 render_result.png ==="
+echo "=== 產生渲染圖 ==="
 python render_result.py
 
 echo
-echo "完成！結果："
-echo "  quickstart/output/01F4JV8X/01F4JV8X_upper.json  (牙齒分割)"
-echo "  quickstart/output/01F4JV8X_upper__kpt.json        (關鍵點)"
-echo "  render_result.png                                  (可視化圖片)"
+echo "done, in quickstart/output"

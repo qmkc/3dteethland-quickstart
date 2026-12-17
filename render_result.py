@@ -1,6 +1,7 @@
 """Render our own infer.py output (instances + FDI labels + landmarks) as a
-single PNG, similar in spirit to the 'Result' panel in docs/method.png."""
+single PNG per scan, similar in spirit to the 'Result' panel in docs/method.png."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -44,72 +45,94 @@ landmark_colors = {
     "InnerPoint": [0.0, 1.0, 1.0],
 }
 
-# infer.py writes the segmentation (and a copy of the aligned mesh) under
-# out_dir/STEM/, but the landmarks file flat under out_dir/ -- see
-# FullNet.save_segmentation/save_landmarks in teethland/models/fullnet.py.
-out_dir = Path("quickstart/output")
-scan_dir = out_dir / "01F4JV8X"
-mesh_file = scan_dir / "01F4JV8X_upper.obj"
-seg_file = scan_dir / "01F4JV8X_upper.json"
-kpt_file = out_dir / "01F4JV8X_upper__kpt.json"
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path("quickstart/output"),
+        help="infer.py's out_dir (default: quickstart/output)",
+    )
+    parser.add_argument(
+        "--scan",
+        default=None,
+        help="scan stem to render, e.g. 01F4JV8X_upper " "(default: render every scan found under --out-dir)",
+    )
+    args = parser.parse_args()
 
-ms = pymeshlab.MeshSet()
-ms.load_new_mesh(str(mesh_file))
-m = ms.current_mesh()
-m.compact()
-vertices = m.vertex_matrix()
-triangles = m.face_matrix()
+    out_dir = args.out_dir
+    if args.scan is not None:
+        mesh_files = [next(out_dir.glob(f"**/{args.scan}.obj"))]
+    else:
+        mesh_files = sorted(out_dir.glob("**/*.obj"))
+    if not mesh_files:
+        raise SystemExit(f"No inference output found under {out_dir} -- run infer.py first.")
 
-with open(seg_file) as f:
-    seg = json.load(f)
-instances = np.array(seg["instances"])
+    for mesh_file in mesh_files:
+        stem = mesh_file.stem
+        scan_dir = mesh_file.parent
+        seg_file = scan_dir / f"{stem}.json"
+        kpt_file = scan_dir / f"{stem}__kpt.json"
 
-mesh = open3d.geometry.TriangleMesh(
-    vertices=open3d.utility.Vector3dVector(vertices),
-    triangles=open3d.utility.Vector3iVector(triangles),
-)
-mesh.compute_vertex_normals()
+        if not seg_file.exists() or not kpt_file.exists():
+            print(f"Skipping {stem}: missing {seg_file.name if not seg_file.exists() else kpt_file.name}")
+            continue
 
-colors = np.full((vertices.shape[0], 3), 160, dtype=np.uint8)
-for inst in np.unique(instances):
-    if inst < 0:
-        continue
-    colors[instances == inst] = palette[inst % palette.shape[0]].numpy()
-mesh.vertex_colors = open3d.utility.Vector3dVector(colors / 255)
+        out_path = scan_dir / f"{stem}_render.png"
+        ms = pymeshlab.MeshSet()
+        ms.load_new_mesh(str(mesh_file))
+        m = ms.current_mesh()
+        m.compact()
+        vertices = m.vertex_matrix()
+        triangles = m.face_matrix()
 
-with open(kpt_file) as f:
-    kpt = json.load(f)
+        seg = json.loads(seg_file.read_text(encoding="utf-8"))
+        instances = np.array(seg["instances"])
 
-spheres = []
-for obj in kpt["objects"]:
-    s = open3d.geometry.TriangleMesh.create_sphere(radius=0.4)
-    s.translate(obj["coord"])
-    s.paint_uniform_color(landmark_colors.get(obj["class"], [0, 0, 0]))
-    s.compute_vertex_normals()
-    spheres.append(s)
+        mesh = open3d.geometry.TriangleMesh(
+            vertices=open3d.utility.Vector3dVector(vertices),
+            triangles=open3d.utility.Vector3iVector(triangles),
+        )
+        mesh.compute_vertex_normals()
 
-renderer = open3d.visualization.rendering.OffscreenRenderer(1600, 1200)
-renderer.scene.set_background([1, 1, 1, 1])
+        colors = np.full((vertices.shape[0], 3), 160, dtype=np.uint8)
+        for inst in np.unique(instances):
+            if inst < 0:
+                continue
+            colors[instances == inst] = palette[inst % palette.shape[0]].numpy()
+        mesh.vertex_colors = open3d.utility.Vector3dVector(colors / 255)
 
-mesh_mat = open3d.visualization.rendering.MaterialRecord()
-mesh_mat.shader = "defaultLit"
-renderer.scene.add_geometry("mesh", mesh, mesh_mat)
+        kpt = json.loads(kpt_file.read_text(encoding="utf-8"))
 
-sphere_mat = open3d.visualization.rendering.MaterialRecord()
-sphere_mat.shader = "defaultLit"
-for i, s in enumerate(spheres):
-    renderer.scene.add_geometry(f"landmark_{i}", s, sphere_mat)
+        spheres = []
+        for obj in kpt["objects"]:
+            s = open3d.geometry.TriangleMesh.create_sphere(radius=0.4)
+            s.translate(obj["coord"])
+            s.paint_uniform_color(landmark_colors.get(obj["class"], [0, 0, 0]))
+            s.compute_vertex_normals()
+            spheres.append(s)
 
-bbox = mesh.get_axis_aligned_bounding_box()
-center = bbox.get_center()
-extent = bbox.get_extent().max()
+        renderer = open3d.visualization.rendering.OffscreenRenderer(1600, 1200)
+        renderer.scene.set_background([1, 1, 1, 1])
 
-center32 = center.astype(np.float32)
-eye = (center + np.array([0, 0, extent * 1.8])).astype(np.float32)
-up = np.array([0, 1, 0], dtype=np.float32)
-renderer.setup_camera(60.0, center32, eye, up)
+        mesh_mat = open3d.visualization.rendering.MaterialRecord()
+        mesh_mat.shader = "defaultLit"
+        renderer.scene.add_geometry("mesh", mesh, mesh_mat)
 
-img = renderer.render_to_image()
-out_path = "render_result.png"
-open3d.io.write_image(out_path, img)
-print("saved", out_path)
+        sphere_mat = open3d.visualization.rendering.MaterialRecord()
+        sphere_mat.shader = "defaultLit"
+        for i, s in enumerate(spheres):
+            renderer.scene.add_geometry(f"landmark_{i}", s, sphere_mat)
+
+        bbox = mesh.get_axis_aligned_bounding_box()
+        center = bbox.get_center()
+        extent = bbox.get_extent().max()
+
+        center32 = center.astype(np.float32)
+        eye = (center + np.array([0, 0, extent * 1.8])).astype(np.float32)
+        up = np.array([0, 1, 0], dtype=np.float32)
+        renderer.setup_camera(60.0, center32, eye, up)
+
+        img = renderer.render_to_image()
+        open3d.io.write_image(str(out_path), img)
+        print("saved", out_path)

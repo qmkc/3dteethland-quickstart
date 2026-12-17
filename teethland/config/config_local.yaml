@@ -85,7 +85,7 @@ gradient_clip_norm: 35
 
 out_dir: 'quickstart/output'
 datamodule:
-  root: 'quickstart/input/teeth3ds_sample'
+  root: 'quickstart/input'
   landmarks_root: 'data/landmarks_train'
   regex_filter: ''
   extensions: ['ply', 'stl', 'obj']

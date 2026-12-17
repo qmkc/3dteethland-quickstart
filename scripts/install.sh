@@ -39,7 +39,7 @@ else
 fi
 
 echo
-echo "=== 2/6: 檢查 NVIDIA GPU ==="
+echo "=== 2/6: 檢查 NVIDIA GPU，決定 torch / CUDA 版本組合 ==="
 if ! command -v nvidia-smi &>/dev/null; then
   echo "錯誤：找不到 nvidia-smi，代表這台電腦沒有 NVIDIA 顯示卡驅動。" >&2
   echo "這個專案的核心運算（pointops）是 CUDA-only，沒有 NVIDIA GPU 無法執行。" >&2
@@ -51,6 +51,35 @@ GPU_NAME="${GPU_LINE%%,*}"
 COMPUTE_CAP="$(echo "$GPU_LINE" | awk -F', ' '{print $2}')"
 echo "偵測到 GPU: $GPU_NAME (compute capability $COMPUTE_CAP)"
 IS_NEW_GPU=$(awk -v cc="$COMPUTE_CAP" 'BEGIN{print (cc+0 >= 9.0) ? "1" : "0"}')
+
+# CUDA_TAG/TORCH_SPEC pin exactly what we will both (a) pip-install torch as,
+# and (b) install matching conda-forge cuda-nvcc/cuda-cudart-dev as -- these
+# two MUST be the same CUDA major.minor, otherwise building the project's own
+# pointops CUDA extension fails with a "detected CUDA version mismatches the
+# version used to compile PyTorch" error.
+if [ "$IS_NEW_GPU" = "1" ]; then
+  echo "偵測到較新的 GPU 架構 (compute capability $COMPUTE_CAP >= 9.0)，requirements.txt 釘住的 torch==2.3.0+cu121 不支援這張卡 (缺少對應的 CUDA kernel)。"
+  # torch itself has newer wheels than this, but torch-scatter (a required
+  # dependency, from data.pyg.org) stops publishing prebuilt wheels after
+  # torch 2.7.1 -- so 2.7.1 is the newest torch version we can use that is
+  # both new enough to support this GPU and still has a torch-scatter wheel.
+  TORCH_SPEC="torch==2.7.1"
+  DRIVER_CUDA_VER="$(nvidia-smi | grep -oP 'CUDA Version:\s*\K[0-9]+\.[0-9]+' | head -1)"
+  DRIVER_CUDA_TAG="$(awk -v v="$DRIVER_CUDA_VER" 'BEGIN{split(v,a,"."); printf "%d%d", a[1], a[2]}')"
+  if [ "$DRIVER_CUDA_TAG" -ge 128 ]; then
+    CUDA_TAG="128"
+  elif [ "$DRIVER_CUDA_TAG" -ge 126 ]; then
+    CUDA_TAG="126"
+  else
+    echo "錯誤：驅動只支援到 CUDA $DRIVER_CUDA_VER，但這張 GPU 架構需要 CUDA 12.6 以上的驅動程式才能執行 torch 2.7.1。請更新 NVIDIA 驅動程式後重新執行。" >&2
+    exit 1
+  fi
+  echo "驅動支援 CUDA $DRIVER_CUDA_VER，改裝 $TORCH_SPEC+cu$CUDA_TAG"
+else
+  TORCH_SPEC=""  # use requirements.txt's own torch==2.3.0 pin as-is
+  CUDA_TAG="121"
+fi
+CUDA_VER="${CUDA_TAG:0:2}.${CUDA_TAG:2}"
 
 echo
 echo "=== 3/6: 安裝獨立的 micromamba 環境（裝在專案資料夾內，不影響系統） ==="
@@ -78,25 +107,27 @@ fi
 export PATH="$ENV_PREFIX/bin:$PATH"
 
 echo
-echo "=== 4/6: 安裝獨立的 C++ 編譯器與 CUDA 建置工具（裝在這個虛擬環境內，不是系統） ==="
-"$MICROMAMBA_BIN" install -y -n "$ENV_NAME" -c conda-forge -c nvidia gxx_linux-64=12 cuda-nvcc cuda-cudart-dev >/dev/null
+echo "=== 4/6: 安裝獨立的 C++ 編譯器與 CUDA $CUDA_VER 建置工具（裝在這個虛擬環境內，不是系統） ==="
+# Pinned to CUDA_VER (matching the torch build above): an unpinned cuda-nvcc
+# always grabs conda-forge's latest release, which drifts ahead of whatever
+# CUDA runtime torch itself was compiled against, and that mismatch breaks
+# building pointops.
+"$MICROMAMBA_BIN" install -y -n "$ENV_NAME" -c conda-forge -c nvidia gxx_linux-64=12 "cuda-nvcc=$CUDA_VER.*" "cuda-cudart-dev=$CUDA_VER.*" >/dev/null
 CXX_BIN="$(find "$ENV_PREFIX/bin" -maxdepth 1 -name '*-conda-linux-gnu-g++' | head -1)"
 echo "使用編譯器: $CXX_BIN"
 
 echo
 echo "=== 5/6: 安裝 Python 套件與編譯 CUDA 算子 ==="
+pip install --upgrade pip
 if [ "$IS_NEW_GPU" = "1" ]; then
-  echo "偵測到較新的 GPU 架構 (compute capability $COMPUTE_CAP >= 9.0)，requirements.txt 釘住的 torch==2.3.0+cu121 不支援，改裝新版 torch/cu128..."
-  pip install --upgrade pip
   grep -v -E '^--extra-index-url|^torch(audio|vision)?==|^torch==|^torch_scatter' requirements.txt > "$RUNTIME_DIR/requirements_no_torch.txt" || true
   pip install -r "$RUNTIME_DIR/requirements_no_torch.txt"
-  pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+  pip install "$TORCH_SPEC" torchvision torchaudio --index-url "https://download.pytorch.org/whl/cu$CUDA_TAG"
   TORCH_VER="$(python -c 'import torch; print(torch.__version__.split("+")[0])')"
-  pip install torch-scatter -f "https://data.pyg.org/whl/torch-${TORCH_VER}+cu128.html" \
+  pip install --force-reinstall --no-deps torch-scatter -f "https://data.pyg.org/whl/torch-${TORCH_VER}+cu${CUDA_TAG}.html" \
   || echo "警告：torch-scatter 自動安裝失敗，可能是這個 torch 版本還沒有對應 wheel，請回報這個訊息。"
   export TORCH_CUDA_ARCH_LIST="${COMPUTE_CAP}+PTX"
 else
-  pip install --upgrade pip
   pip install -r requirements.txt
 fi
 
@@ -115,6 +146,11 @@ if [ ! -f checkpoints/instseg_full.ckpt ] || [ ! -f checkpoints/landmarks_full.c
     echo "請手動從以下連結下載並放進 checkpoints/ 資料夾：" >&2
     echo "  https://drive.google.com/drive/folders/1MIPNtsM3rW_VAUtD8RBPOso1IxyJZgdF" >&2
   }
+  # gdown --folder nests the download inside a subfolder named after the
+  # actual Drive folder (not flat into -O's target), so pull the .ckpt files
+  # back up a level to where infer.py expects them.
+  find checkpoints -mindepth 2 -name '*.ckpt' -exec mv -t checkpoints {} +
+  find checkpoints -mindepth 1 -type d -empty -delete
 else
   echo "模型權重已存在，略過下載。"
 fi

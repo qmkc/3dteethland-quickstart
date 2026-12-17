@@ -14,11 +14,11 @@ Welcome to the repository of our solution to the [3DTeethLand challenge](https:/
 ```
 
 ```powershell
-.\scripts\install.ps1  # Windows (PowerShell)
-.\scripts\run.ps1
+.\scripts\install.bat  # Windows：在檔案總管雙擊也可以執行
+.\scripts\run.bat
 ```
 
-這兩個腳本會把 Python、C++/CUDA 編譯工具都裝在專案資料夾內的獨立環境（`.runtime/`），不會動到你電腦上原本的設定，並自動下載模型權重與範例掃描檔，執行完會在專案根目錄產生 `render_result.png`。詳情見腳本內的註解。
+這兩個腳本會把 Python、C++/CUDA 編譯工具都裝在專案資料夾內的獨立環境（`.runtime/`），不會動到你電腦上原本的設定，並自動下載模型權重與範例掃描檔，執行完會在 `quickstart/output/` 底下產生渲染圖（`<scan>_render.png`）。詳情見腳本內的註解。
 **需要 NVIDIA 獨立顯卡**（這個模型的核心運算是 CUDA-only）。Windows 上的 C++ 編譯器（Visual Studio Build Tools）是唯一無法做到完全獨立安裝的部分，會以系統層級安裝，但隨時可從「新增或移除程式」解除安裝，不會跟其他環境衝突。
 
 之後要拿最新的程式碼，執行：
@@ -28,7 +28,7 @@ Welcome to the repository of our solution to the [3DTeethLand challenge](https:/
 ```
 
 ```powershell
-.\scripts\update.ps1  # Windows (PowerShell)
+.\scripts\update.bat  # Windows：在檔案總管雙擊也可以執行
 ```
 
 ## Install (手動安裝)
@@ -53,6 +53,8 @@ Lastly, compile and install the Cuda kernels.
 ```bash
 pip install -v -e .
 ```
+
+> **`ModuleNotFoundError: No module named 'pkg_resources'` when importing `pytorch_lightning`:** the pinned `pytorch-lightning==2.3.3` still does `import pkg_resources`, which newer `setuptools` (≥81) no longer ships. Fix with `pip install "setuptools<81"` before/after installing `requirements.txt`.
 
 > **Very new GPUs (e.g. RTX 50-series / Blackwell, `sm_120`):** the pinned `torch==2.3.0+cu121` has no kernels for these architectures. Install a newer `torch`/`torchvision`/`torchaudio` build (e.g. the `cu128` wheels) and a matching `torch_scatter` from the [PyG wheel index](https://data.pyg.org/whl/) instead. When compiling the Cuda kernels, if your system `nvcc` doesn't recognize your GPU's architecture yet, build with `TORCH_CUDA_ARCH_LIST="9.0+PTX"` (or whatever the highest architecture your `nvcc` supports is) — the driver JIT-compiles the embedded PTX forward-compatibly at runtime. If `nvcc` rejects your system's default `g++` as too new, point it at an older one it does support, e.g. `CXX=/usr/bin/g++-12 NVCC_PREPEND_FLAGS='-ccbin /usr/bin/g++-12' pip install -v -e . --no-build-isolation`.
 

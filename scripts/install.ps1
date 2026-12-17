@@ -53,7 +53,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host ""
-Write-Host "=== 2/7: 檢查 NVIDIA GPU ==="
+Write-Host "=== 2/7: 檢查 NVIDIA GPU，決定 torch / CUDA 版本組合 ==="
 if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
     Write-Error "找不到 nvidia-smi，代表這台電腦沒有 NVIDIA 顯示卡驅動。這個專案的核心運算（pointops）是 CUDA-only，沒有 NVIDIA GPU 無法執行。請確認：1) 這台電腦有獨立 NVIDIA 顯卡 2) 已安裝官方 NVIDIA 驅動程式。"
     exit 1
@@ -62,6 +62,36 @@ $gpuLine = (nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | Sele
 $gpuName, $computeCap = $gpuLine -split ",\s*"
 Write-Host "偵測到 GPU: $gpuName (compute capability $computeCap)"
 $isNewGpu = [double]$computeCap -ge 9.0
+
+# $torchSpec/$cudaTag pin exactly what we will both (a) pip-install torch as,
+# and (b) install matching conda-forge cuda-nvcc/cuda-cudart-dev as -- these
+# two MUST be the same CUDA major.minor, otherwise building the project's own
+# pointops CUDA extension fails with a "detected CUDA version mismatches the
+# version used to compile PyTorch" error.
+if ($isNewGpu) {
+    Write-Host "偵測到較新的 GPU 架構 (compute capability $computeCap >= 9.0)，requirements.txt 釘住的 torch==2.3.0+cu121 不支援這張卡 (缺少對應的 CUDA kernel)。"
+    # torch itself has newer wheels than this, but torch-scatter (a required
+    # dependency, from data.pyg.org) stops publishing prebuilt wheels after
+    # torch 2.7.1 -- so 2.7.1 is the newest torch version we can use that is
+    # both new enough to support this GPU and still has a torch-scatter wheel.
+    $torchSpec = "torch==2.7.1"
+    $driverCudaVer = ((nvidia-smi) -join "`n" | Select-String -Pattern 'CUDA Version:\s*([0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
+    $major, $minor = $driverCudaVer -split '\.'
+    $driverCudaTag = [int]"$major$minor"
+    if ($driverCudaTag -ge 128) {
+        $cudaTag = 128
+    } elseif ($driverCudaTag -ge 126) {
+        $cudaTag = 126
+    } else {
+        Write-Error "驅動只支援到 CUDA $driverCudaVer，但這張 GPU 架構需要 CUDA 12.6 以上的驅動程式才能執行 torch 2.7.1。請更新 NVIDIA 驅動程式後重新執行。"
+        exit 1
+    }
+    Write-Host "驅動支援 CUDA $driverCudaVer，改裝 $torchSpec+cu$cudaTag"
+} else {
+    $torchSpec = $null  # use requirements.txt's own torch==2.3.0 pin as-is
+    $cudaTag = 121
+}
+$cudaVer = "{0}.{1}" -f $cudaTag.ToString().Substring(0,2), $cudaTag.ToString().Substring(2)
 
 Write-Host ""
 Write-Host "=== 3/7: 檢查 / 安裝 C++ 編譯器 (Visual Studio Build Tools) ==="
@@ -124,20 +154,23 @@ $envScripts = Join-Path $MambaRoot "envs\$EnvName\Scripts"
 $env:Path = "$envScripts;$(Join-Path $MambaRoot "envs\$EnvName");$env:Path"
 
 Write-Host ""
-Write-Host "=== 5/7: 安裝獨立的 CUDA 建置工具（裝在這個虛擬環境內，不是系統） ==="
-& $MicromambaExe install -y -n $EnvName -c conda-forge -c nvidia cuda-nvcc cuda-cudart-dev | Out-Null
+Write-Host "=== 5/7: 安裝獨立的 CUDA $cudaVer 建置工具（裝在這個虛擬環境內，不是系統） ==="
+# Pinned to $cudaVer (matching the torch build decided above): an unpinned
+# cuda-nvcc always grabs conda-forge's latest release, which drifts ahead of
+# whatever CUDA runtime torch itself was compiled against, and that mismatch
+# breaks building pointops.
+& $MicromambaExe install -y -n $EnvName -c conda-forge -c nvidia "cuda-nvcc=$cudaVer.*" "cuda-cudart-dev=$cudaVer.*" | Out-Null
 
 Write-Host ""
 Write-Host "=== 6/7: 安裝 Python 套件與編譯 CUDA 算子 ==="
 & $envPython -m pip install --upgrade pip
 if ($isNewGpu) {
-    Write-Host "偵測到較新的 GPU 架構 (compute capability $computeCap >= 9.0)，requirements.txt 釘住的 torch==2.3.0+cu121 不支援，改裝新版 torch/cu128..."
     $reqNoTorch = Join-Path $RuntimeDir "requirements_no_torch.txt"
     Get-Content requirements.txt | Where-Object { $_ -notmatch '^--extra-index-url|^torch(audio|vision)?==|^torch==|^torch_scatter' } | Set-Content $reqNoTorch
     & $envPython -m pip install -r $reqNoTorch
-    & $envPython -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+    & $envPython -m pip install $torchSpec torchvision torchaudio --index-url "https://download.pytorch.org/whl/cu$cudaTag"
     $torchVer = & $envPython -c "import torch; print(torch.__version__.split('+')[0])"
-    & $envPython -m pip install torch-scatter -f "https://data.pyg.org/whl/torch-$torchVer+cu128.html"
+    & $envPython -m pip install --force-reinstall --no-deps torch-scatter -f "https://data.pyg.org/whl/torch-$torchVer+cu$cudaTag.html"
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "torch-scatter 自動安裝失敗，可能是這個 torch 版本還沒有對應 wheel，請回報這個訊息。"
     }
@@ -160,6 +193,13 @@ if (-not $ckptOk) {
         Write-Warning "自動下載權重失敗（可能是 Google Drive 流量限制）。請手動從以下連結下載並放進 checkpoints\ 資料夾："
         Write-Warning "  https://drive.google.com/drive/folders/1MIPNtsM3rW_VAUtD8RBPOso1IxyJZgdF"
     }
+    # gdown --folder nests the download inside a subfolder named after the
+    # actual Drive folder (not flat into -O's target), so pull the .ckpt
+    # files back up a level to where infer.py expects them.
+    Get-ChildItem -Path checkpoints -Recurse -Filter *.ckpt | Where-Object { $_.DirectoryName -ne (Resolve-Path checkpoints).Path } | ForEach-Object {
+        Move-Item $_.FullName -Destination "checkpoints\$($_.Name)" -Force
+    }
+    Get-ChildItem -Path checkpoints -Directory | Where-Object { (Get-ChildItem $_.FullName -Recurse -File).Count -eq 0 } | Remove-Item -Recurse -Force
 } else {
     Write-Host "模型權重已存在，略過下載。"
 }
