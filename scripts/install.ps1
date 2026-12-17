@@ -221,6 +221,15 @@ if ($isNewGpu) {
 # ninja lets torch.utils.cpp_extension compile pointops' .cu files in
 # parallel; without it torch falls back to distutils, one file at a time.
 & $envPython -m pip install ninja
+# ninja defaults to (CPU cores + 2) parallel jobs, and each nvcc job on torch's
+# headers can take ~2 GB of RAM -- enough to exhaust memory on a 12-thread
+# laptop. Cap it at roughly one job per 3 GB currently free (MAX_JOBS is the
+# knob torch.utils.cpp_extension passes to ninja); a user-set MAX_JOBS wins.
+if (-not $env:MAX_JOBS) {
+    $freeGB = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+    $env:MAX_JOBS = [string][Math]::Max(1, [Math]::Min([Environment]::ProcessorCount, [Math]::Floor($freeGB / 3)))
+}
+Write-Host "編譯平行數 MAX_JOBS=$env:MAX_JOBS（依目前可用記憶體決定，避免記憶體用光）"
 & $envPython -m pip install -v -e . --no-build-isolation
 
 Write-Host ""
