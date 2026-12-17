@@ -169,6 +169,9 @@ input/
 output/
 preds/
 
+# scripts/install.sh / install.ps1's self-contained micromamba env + C++/CUDA build tools
+.runtime/
+
 # local inference artifacts (downloaded data, logs, rendered previews)
 data/
 logs/

@@ -4,7 +4,34 @@ Welcome to the repository of our solution to the [3DTeethLand challenge](https:/
 
 ![alt text](docs/method.png 'ToothInstanceNet')
 
-## Install
+## 一鍵安裝與執行 (Windows / Linux)
+
+不想手動設定環境的話，直接跑：
+
+```bash
+./scripts/install.sh   # Linux
+./scripts/run.sh
+```
+
+```powershell
+.\scripts\install.ps1  # Windows (PowerShell)
+.\scripts\run.ps1
+```
+
+這兩個腳本會把 Python、C++/CUDA 編譯工具都裝在專案資料夾內的獨立環境（`.runtime/`），不會動到你電腦上原本的設定，並自動下載模型權重與範例掃描檔，執行完會在專案根目錄產生 `render_result.png`。詳情見腳本內的註解。
+**需要 NVIDIA 獨立顯卡**（這個模型的核心運算是 CUDA-only）。Windows 上的 C++ 編譯器（Visual Studio Build Tools）是唯一無法做到完全獨立安裝的部分，會以系統層級安裝，但隨時可從「新增或移除程式」解除安裝，不會跟其他環境衝突。
+
+之後要拿最新的程式碼，執行：
+
+```bash
+./scripts/update.sh   # Linux
+```
+
+```powershell
+.\scripts\update.ps1  # Windows (PowerShell)
+```
+
+## Install (手動安裝)
 
 First, setup a Conda environment.
 
