@@ -6,6 +6,9 @@ Welcome to the repository of our solution to the [3DTeethLand challenge](https:/
 
 ## 一鍵安裝與執行 (Windows / Linux)
 
+> **不會寫程式的 Windows 使用者**：請看 **[Windows 安裝與使用說明](INSTALL-WINDOWS.md)**，
+> 只需要下載 ZIP、解壓縮、雙擊就能完成安裝與執行。
+
 不想手動設定環境的話，直接跑：
 
 ```bash
