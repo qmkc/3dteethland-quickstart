@@ -165,7 +165,7 @@ datamodule:
   regex_filter: ''
   extensions: ['ply', 'stl', 'obj']
   # fold: 0
-  fold: 'zainab2_fold_4.txt'
+  fold: 'splits/zainab2_fold_4.txt'
   norm: true
   clean: true  # TODO: Set to true for Grand Challenge inference
   val_size: 0.2

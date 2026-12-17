@@ -12,7 +12,7 @@ if __name__ == '__main__':
     classes = ['Mesial', 'Distal', 'InnerPoint', 'OuterPoint', 'FacialPoint', 'Cusp']
     out = {label: {} for label in classes}
 
-    with open('fold_0.txt', 'r') as f:
+    with open('splits/fold_0.txt', 'r') as f:
         val_meshnames = [l.strip()[:-4] for l in f.readlines() if l.strip()]
 
     for kpt_file in root.glob('**/*.json'):
