@@ -15,6 +15,7 @@ from teethland.datamodules import (
     TeethMixedFullDataModule,
 )
 from teethland.models import AlignNet, FullNet
+from teethland import sysinfo
 
 
 def predict(stage: str, mixed: bool, panoptic: bool, attributes: bool, devices: int, config: str):
@@ -71,9 +72,34 @@ def predict(stage: str, mixed: bool, panoptic: bool, attributes: bool, devices: 
         logger=logger,
         log_every_n_steps=1,
     )
+    sysinfo.reset_peak_memory()
     time = perf_counter()
     trainer.predict(model, datamodule=dm)
     print('Total inference time:', perf_counter() - time)
+
+    print_system_report()
+
+
+def print_system_report():
+    width = 40
+
+    def section(title):
+        print('=' * (width + 10))
+        print(title)
+        print('=' * (width + 10))
+
+    def info(label, text, indent=2):
+        print(f'{" " * indent}{label:<{width - indent}s}{text}')
+
+    print()
+    section('System')
+    for label, text in sysinfo.system_info().items():
+        info(label, text)
+
+    section('Peak memory during inference')
+    for label, text in sysinfo.peak_memory().items():
+        info(label, text)
+    print('=' * (width + 10))
 
 
 if __name__ == '__main__':
