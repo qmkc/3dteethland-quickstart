@@ -36,7 +36,10 @@ class TeethSegDataModule(pl.LightningDataModule):
         super().__init__()
         
         self.root = Path(root)
-        self.filter = f'/(?!{os.sep}\.)[^{os.sep}\.]*({regex_filter})'
+        # Matched against POSIX-style relative paths (see _files), so the same
+        # pattern works on Windows, where str(path) would use backslashes and
+        # never match the leading '/'.
+        self.filter = f'/(?!/\.)[^/\.]*({regex_filter})'
         self.extensions = extensions
         self.fold = fold
         self.norm = norm
@@ -73,7 +76,7 @@ class TeethSegDataModule(pl.LightningDataModule):
         scan_ids = [f.stem for f in mesh_files]
         _, unique_idxs = np.unique(scan_ids, return_index=True)
         mesh_files = [mesh_files[i] for i in unique_idxs]
-        mesh_files = [f for f in mesh_files if re.search(self.filter, str(f.relative_to(self.root.parent)))]
+        mesh_files = [f for f in mesh_files if re.search(self.filter, f.relative_to(self.root.parent).as_posix())]
         mesh_files = [f for f in mesh_files if f.stem not in exclude]
         mesh_files = [f.relative_to(self.root) for f in mesh_files]
 
@@ -86,7 +89,7 @@ class TeethSegDataModule(pl.LightningDataModule):
         scan_ids = [f.stem for f in ann_files]
         _, unique_idxs = np.unique(scan_ids, return_index=True)
         ann_files = [ann_files[i] for i in unique_idxs]
-        ann_files = [f for f in ann_files if re.search(self.filter, str(f.relative_to(self.root.parent)))]
+        ann_files = [f for f in ann_files if re.search(self.filter, f.relative_to(self.root.parent).as_posix())]
         ann_files = [f for f in ann_files if f.stem not in exclude]
         ann_files = [f.relative_to(self.root) for f in ann_files]
         
