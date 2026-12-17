@@ -1,4 +1,4 @@
-# One-click run (Windows): executes inference on the quickstart sample scan
+﻿# One-click run (Windows): executes inference on the quickstart sample scan
 # and renders the result to a PNG under quickstart\output\, using the isolated
 # environment install.ps1 set up under .\.runtime\. Run .\scripts\install.ps1 first if you haven't.
 

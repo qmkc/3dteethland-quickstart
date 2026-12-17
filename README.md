@@ -19,7 +19,7 @@ Welcome to the repository of our solution to the [3DTeethLand challenge](https:/
 ```
 
 這兩個腳本會把 Python、C++/CUDA 編譯工具都裝在專案資料夾內的獨立環境（`.runtime/`），不會動到你電腦上原本的設定，並自動下載模型權重與範例掃描檔，執行完會在 `quickstart/output/` 底下產生渲染圖（`<scan>_render.png`）。詳情見腳本內的註解。
-**需要 NVIDIA 獨立顯卡**（這個模型的核心運算是 CUDA-only）。Windows 上的 C++ 編譯器（Visual Studio Build Tools）是唯一無法做到完全獨立安裝的部分，會以系統層級安裝，但隨時可從「新增或移除程式」解除安裝，不會跟其他環境衝突。
+**需要 NVIDIA 獨立顯卡**（這個模型的核心運算是 CUDA-only）。Windows 上編譯需要的 C++ 編譯器（MSVC + Windows SDK）也會直接從 Microsoft 下載到專案的 `.runtime\msvc` 資料夾，不需要安裝 Visual Studio，也不需要系統管理員權限；第一次安裝時會顯示 Microsoft 的授權條款並請你確認。
 
 之後要拿最新的程式碼，執行：
 

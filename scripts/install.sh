@@ -64,17 +64,25 @@ if [ "$IS_NEW_GPU" = "1" ]; then
   # torch 2.7.1 -- so 2.7.1 is the newest torch version we can use that is
   # both new enough to support this GPU and still has a torch-scatter wheel.
   TORCH_SPEC="torch==2.7.1"
-  DRIVER_CUDA_VER="$(nvidia-smi | grep -oP 'CUDA Version:\s*\K[0-9]+\.[0-9]+' | head -1)"
-  DRIVER_CUDA_TAG="$(awk -v v="$DRIVER_CUDA_VER" 'BEGIN{split(v,a,"."); printf "%d%d", a[1], a[2]}')"
-  if [ "$DRIVER_CUDA_TAG" -ge 128 ]; then
+  # -q's structured "Key : Value" output is more robust to parse than the
+  # default view's fixed-width ASCII table, which can wrap/reflow depending
+  # on driver version or terminal width.
+  DRIVER_CUDA_VER="$(nvidia-smi -q | grep -oP 'CUDA Version\s*:\s*\K[0-9]+\.[0-9]+' | head -1)"
+  if [ -z "$DRIVER_CUDA_VER" ]; then
+    echo "警告：無法從 nvidia-smi 偵測驅動支援的 CUDA 版本，假設驅動夠新，改用預設 cu128。" >&2
     CUDA_TAG="128"
-  elif [ "$DRIVER_CUDA_TAG" -ge 126 ]; then
-    CUDA_TAG="126"
   else
-    echo "錯誤：驅動只支援到 CUDA $DRIVER_CUDA_VER，但這張 GPU 架構需要 CUDA 12.6 以上的驅動程式才能執行 torch 2.7.1。請更新 NVIDIA 驅動程式後重新執行。" >&2
-    exit 1
+    DRIVER_CUDA_TAG="$(awk -v v="$DRIVER_CUDA_VER" 'BEGIN{split(v,a,"."); printf "%d%d", a[1], a[2]}')"
+    if [ "$DRIVER_CUDA_TAG" -ge 128 ]; then
+      CUDA_TAG="128"
+      elif [ "$DRIVER_CUDA_TAG" -ge 126 ]; then
+      CUDA_TAG="126"
+    else
+      echo "錯誤：驅動只支援到 CUDA $DRIVER_CUDA_VER，但這張 GPU 架構需要 CUDA 12.6 以上的驅動程式才能執行 torch 2.7.1。請更新 NVIDIA 驅動程式後重新執行。" >&2
+      exit 1
+    fi
   fi
-  echo "驅動支援 CUDA $DRIVER_CUDA_VER，改裝 $TORCH_SPEC+cu$CUDA_TAG"
+  echo "驅動支援 CUDA ${DRIVER_CUDA_VER:-未知}，改裝 $TORCH_SPEC+cu$CUDA_TAG"
 else
   TORCH_SPEC=""  # use requirements.txt's own torch==2.3.0 pin as-is
   CUDA_TAG="121"
@@ -91,7 +99,7 @@ if [ ! -x "$MICROMAMBA_BIN" ]; then
     *) echo "不支援的系統架構: $(uname -m)" >&2; exit 1 ;;
   esac
   echo "下載 micromamba..."
-  curl -fsSL -o "$MICROMAMBA_BIN" \
+  curl -fL -o "$MICROMAMBA_BIN" \
   "https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-${MM_ARCH}"
   chmod +x "$MICROMAMBA_BIN"
 else
@@ -158,7 +166,7 @@ fi
 if [ ! -f quickstart/input/teeth3ds_sample/01F4JV8X/01F4JV8X_upper.obj ]; then
   echo "下載公開範例掃描檔..."
   mkdir -p quickstart/input
-  curl -fsSL "https://osf.io/download/vr38s/" -o quickstart/teeth3ds_sample.zip
+  curl -fL "https://osf.io/download/vr38s/" -o quickstart/teeth3ds_sample.zip
   unzip -q -o quickstart/teeth3ds_sample.zip -d quickstart/input/
 else
   echo "範例掃描檔已存在，略過下載。"

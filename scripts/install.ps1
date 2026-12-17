@@ -1,18 +1,14 @@
-# One-click setup for Windows: installs everything this project needs into a
+﻿# One-click setup for Windows: installs everything this project needs into a
 # project-local, isolated environment (its own micromamba env under
 # .\.runtime\, its own Python/CUDA build tools inside that env) so it does
 # NOT touch any system Python or system CUDA toolkit you might already have
 # for other projects.
 #
-# The ONE thing this script cannot make project-local is the C++ compiler
-# (MSVC): CUDA's nvcc on Windows must call a system-registered Visual Studio
-# "cl.exe", there is no portable/project-local alternative (this is a
-# Windows+CUDA limitation, not a choice this script makes). If it's missing,
-# this script installs "Visual Studio Build Tools" (just the C++ workload,
-# not the full Visual Studio IDE) system-wide via winget. It is the standard,
-# official way to get a Windows CUDA toolchain, and it's fully uninstallable
-# later from "Add or remove programs" like any other app -- it does not
-# conflict with other Python/micromamba/CUDA setups you may have.
+# That includes the C++ compiler (MSVC + Windows SDK) needed to build the
+# project's CUDA extension: scripts\portable_msvc.py downloads it straight
+# from Microsoft's servers into .runtime\msvc -- no Visual Studio / Build
+# Tools install, no admin rights. Microsoft's license terms for it are shown
+# (and must be accepted) the first time. Deleting .runtime removes everything.
 #
 # Usage (run from anywhere, paths below are resolved to the repo root):
 #   .\scripts\install.ps1
@@ -20,9 +16,25 @@
 # Safe to re-run: every step skips itself if already done.
 
 $ErrorActionPreference = "Stop"
-$ProgressPreference = "SilentlyContinue"  # Invoke-WebRequest's progress bar makes large downloads extremely slow on Windows PowerShell 5.1
 $ProjectRoot = Split-Path $PSScriptRoot -Parent
 Set-Location $ProjectRoot
+
+function Request-Elevation {
+    # Installing git system-wide requires admin
+    # rights; their silent installers otherwise fail with no visible error at
+    # all (no UAC prompt in --quiet mode, just a non-zero exit code we'd
+    # otherwise never see). Relaunch this same script elevated and exit the
+    # current, non-elevated process -- safe because every step above this
+    # point is idempotent (skips itself if already done), so the elevated
+    # rerun just picks up where a plain rerun would anyway.
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        return
+    }
+    Write-Host "這一步需要系統管理員權限，重新以系統管理員身份啟動（會跳出 UAC 視窗，請按「是」）..."
+    Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+    exit
+}
 
 $RuntimeDir    = Join-Path $ProjectRoot ".runtime"
 $MambaRoot     = Join-Path $RuntimeDir "micromamba"
@@ -37,12 +49,20 @@ Write-Host "=== 1/7: 檢查 git ==="
 # official installer directly instead, which works the same on Windows 10 and 11.
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Write-Host "找不到 git，下載官方安裝程式..."
+    Request-Elevation
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/git-for-windows/git/releases/latest"
     $asset = $release.assets | Where-Object { $_.name -match "64-bit\.exe$" } | Select-Object -First 1
-    $gitInstaller = Join-Path $env:TEMP $asset.name
+    # Unique filename (not just $asset.name) so a leftover locked file from a
+    # prior failed/interrupted run -- e.g. a VS/git installer background
+    # process still holding it open -- can't block this download.
+    $gitInstaller = Join-Path $env:TEMP "$([guid]::NewGuid().ToString('N'))-$($asset.name)"
     Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $gitInstaller
-    Start-Process -FilePath $gitInstaller -ArgumentList "/VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES" -Wait
-    Remove-Item $gitInstaller
+    $gitProc = Start-Process -FilePath $gitInstaller -ArgumentList "/VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES" -Wait -PassThru
+    Remove-Item $gitInstaller -ErrorAction SilentlyContinue
+    if ($gitProc.ExitCode -ne 0) {
+        Write-Error "git 安裝程式回傳錯誤代碼 $($gitProc.ExitCode)，安裝可能失敗了。"
+        exit 1
+    }
     $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Write-Warning "git 安裝完成，但這個視窗的 PATH 還沒更新 -- 請關閉目前的 PowerShell 視窗，重新開一個再執行一次 .\install.ps1。"
@@ -75,18 +95,28 @@ if ($isNewGpu) {
     # torch 2.7.1 -- so 2.7.1 is the newest torch version we can use that is
     # both new enough to support this GPU and still has a torch-scatter wheel.
     $torchSpec = "torch==2.7.1"
-    $driverCudaVer = ((nvidia-smi) -join "`n" | Select-String -Pattern 'CUDA Version:\s*([0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
-    $major, $minor = $driverCudaVer -split '\.'
-    $driverCudaTag = [int]"$major$minor"
-    if ($driverCudaTag -ge 128) {
+    # -q's structured "Key : Value" output is more robust to parse than the
+    # default view's fixed-width ASCII table, which can wrap/reflow depending
+    # on driver version or terminal width.
+    $cudaMatch = [regex]::Match(((nvidia-smi -q) -join "`n"), 'CUDA Version\s*:\s*([0-9]+\.[0-9]+)')
+    if (-not $cudaMatch.Success) {
+        Write-Warning "無法從 nvidia-smi 偵測驅動支援的 CUDA 版本，假設驅動夠新，改用預設 cu128。"
+        $driverCudaVer = $null
         $cudaTag = 128
-    } elseif ($driverCudaTag -ge 126) {
-        $cudaTag = 126
     } else {
-        Write-Error "驅動只支援到 CUDA $driverCudaVer，但這張 GPU 架構需要 CUDA 12.6 以上的驅動程式才能執行 torch 2.7.1。請更新 NVIDIA 驅動程式後重新執行。"
-        exit 1
+        $driverCudaVer = $cudaMatch.Groups[1].Value
+        $major, $minor = $driverCudaVer -split '\.'
+        $driverCudaTag = [int]"$major$minor"
+        if ($driverCudaTag -ge 128) {
+            $cudaTag = 128
+        } elseif ($driverCudaTag -ge 126) {
+            $cudaTag = 126
+        } else {
+            Write-Error "驅動只支援到 CUDA $driverCudaVer，但這張 GPU 架構需要 CUDA 12.6 以上的驅動程式才能執行 torch 2.7.1。請更新 NVIDIA 驅動程式後重新執行。"
+            exit 1
+        }
     }
-    Write-Host "驅動支援 CUDA $driverCudaVer，改裝 $torchSpec+cu$cudaTag"
+    Write-Host "驅動支援 CUDA $(if ($driverCudaVer) { $driverCudaVer } else { '未知' })，改裝 $torchSpec+cu$cudaTag"
 } else {
     $torchSpec = $null  # use requirements.txt's own torch==2.3.0 pin as-is
     $cudaTag = 121
@@ -94,45 +124,7 @@ if ($isNewGpu) {
 $cudaVer = "{0}.{1}" -f $cudaTag.ToString().Substring(0,2), $cudaTag.ToString().Substring(2)
 
 Write-Host ""
-Write-Host "=== 3/7: 檢查 / 安裝 C++ 編譯器 (Visual Studio Build Tools) ==="
-$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$vcvars = $null
-if (Test-Path $vswhere) {
-    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if ($vsPath) { $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat" }
-}
-if (-not $vcvars -or -not (Test-Path $vcvars)) {
-    # Direct from Microsoft's stable bootstrapper URL (not winget -- same
-    # reasoning as git above, this works identically on Windows 10 and 11).
-    Write-Host "找不到含 C++ 工具的 Visual Studio，下載 Build Tools 安裝程式（只裝 C++ 元件，不是整個 IDE，約 5-10 分鐘）..."
-    $buildToolsInstaller = Join-Path $env:TEMP "vs_buildtools.exe"
-    Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vs_buildtools.exe" -OutFile $buildToolsInstaller
-    Start-Process -FilePath $buildToolsInstaller -ArgumentList "--quiet --wait --norestart --nocache --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" -Wait
-    Remove-Item $buildToolsInstaller
-    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if (-not $vsPath) {
-        Write-Error "Visual Studio Build Tools 安裝後仍找不到 C++ 工具，請手動執行一次 https://aka.ms/vs/17/release/vs_buildtools.exe 確認安裝過程沒有錯誤。"
-        exit 1
-    }
-    $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
-}
-Write-Host "使用 vcvarsall.bat: $vcvars"
-
-function Import-VCVarsEnv {
-    param([string]$VcVarsPath)
-    $tempFile = [System.IO.Path]::GetTempFileName()
-    cmd.exe /c "`"$VcVarsPath`" x64 && set > `"$tempFile`"" | Out-Null
-    Get-Content $tempFile | ForEach-Object {
-        if ($_ -match '^([^=]+)=(.*)$') {
-            [System.Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
-        }
-    }
-    Remove-Item $tempFile
-}
-Import-VCVarsEnv -VcVarsPath $vcvars
-
-Write-Host ""
-Write-Host "=== 4/7: 安裝獨立的 micromamba 環境（裝在專案資料夾內，不影響系統） ==="
+Write-Host "=== 3/7: 安裝獨立的 micromamba 環境（裝在專案資料夾內，不影響系統） ==="
 if (-not (Test-Path $MicromambaExe)) {
     New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
     Write-Host "下載 micromamba..."
@@ -141,17 +133,45 @@ if (-not (Test-Path $MicromambaExe)) {
     Write-Host "獨立 micromamba 已存在於 $MicromambaExe，略過安裝。"
 }
 
-$envList = & $MicromambaExe env list
-if (-not ($envList -match "\b$EnvName\b")) {
+$envPython = Join-Path $MambaRoot "envs\$EnvName\python.exe"
+if (-not (Test-Path $envPython)) {
     Write-Host "建立虛擬環境 '$EnvName' (Python 3.10)..."
     & $MicromambaExe create -y -n $EnvName -c conda-forge python=3.10
 } else {
     Write-Host "虛擬環境 '$EnvName' 已存在，略過建立。"
 }
 
-$envPython = Join-Path $MambaRoot "envs\$EnvName\python.exe"
 $envScripts = Join-Path $MambaRoot "envs\$EnvName\Scripts"
-$env:Path = "$envScripts;$(Join-Path $MambaRoot "envs\$EnvName");$env:Path"
+$envLibrary = Join-Path $MambaRoot "envs\$EnvName\Library"
+$env:Path = "$envLibrary\bin;$envScripts;$(Join-Path $MambaRoot "envs\$EnvName");$env:Path"
+
+Write-Host ""
+Write-Host "=== 4/7: 安裝專案內的 C++ 編譯器 (MSVC + Windows SDK，裝在 .runtime\msvc，不是系統) ==="
+# Not Visual Studio / Build Tools: scripts\portable_msvc.py downloads the
+# same MSVC + Windows SDK packages straight from Microsoft's servers and just
+# unpacks them under .runtime\msvc -- no VS Installer, no admin/UAC, nothing
+# registered system-wide, can't be broken by a half-finished or concurrent
+# VS install.
+#
+# The MSVC version is pinned to what this CUDA version accepts: MSVC 14.40+
+# (VS 17.10+) STL headers hard-require CUDA >= 12.4 (error STL1002), and
+# CUDA 12.1's nvcc itself rejects _MSC_VER >= 1940 -- so cu121 gets MSVC 14.39.
+$msvcDir = Join-Path $RuntimeDir "msvc"
+$msvcMax = if ($cudaTag -lt 124) { "14.39" } else { "14.44" }
+& $envPython -I (Join-Path $PSScriptRoot "portable_msvc.py") --dest $msvcDir --msvc-max $msvcMax
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "下載 / 解開 MSVC 編譯器失敗，請看上面的錯誤訊息。可以直接重新執行這個腳本，已下載的檔案會沿用。"
+    exit 1
+}
+$msvcEnv = Get-Content (Join-Path $msvcDir "env.json") -Raw | ConvertFrom-Json
+$env:Path    = (($msvcEnv.path) -join ";") + ";$env:Path"
+$env:INCLUDE = ($msvcEnv.include) -join ";"
+$env:LIB     = ($msvcEnv.lib) -join ";"
+Write-Host "使用 MSVC $($msvcEnv.msvc_version) + Windows SDK $($msvcEnv.sdk_version)"
+# Tells setuptools / torch.utils.cpp_extension to use the compiler already
+# set up in this environment (PATH/INCLUDE/LIB above) instead of trying to
+# locate a Visual Studio installation via vswhere -- there isn't one.
+$env:DISTUTILS_USE_SDK = "1"
 
 Write-Host ""
 Write-Host "=== 5/7: 安裝獨立的 CUDA $cudaVer 建置工具（裝在這個虛擬環境內，不是系統） ==="
@@ -160,6 +180,25 @@ Write-Host "=== 5/7: 安裝獨立的 CUDA $cudaVer 建置工具（裝在這個�
 # whatever CUDA runtime torch itself was compiled against, and that mismatch
 # breaks building pointops.
 & $MicromambaExe install -y -n $EnvName -c conda-forge -c nvidia "cuda-nvcc=$cudaVer.*" "cuda-cudart-dev=$cudaVer.*" | Out-Null
+
+# conda-forge's win-64 CUDA packages install nvcc/headers/libs under
+# <env>\Library, not the Program Files layout torch.utils.cpp_extension
+# normally expects -- without this, building pointops below fails with
+# "CUDA_HOME environment variable is not set".
+$env:CUDA_HOME = $envLibrary
+$env:CUDA_PATH = $envLibrary
+# torch unconditionally looks for cudart.lib etc. under <CUDA_HOME>\lib\x64 on
+# Windows, but conda-forge puts them directly under <CUDA_HOME>\lib (no x64
+# subfolder) -- MSVC's linker also searches $env:LIB, so add the real
+# location there as a fallback instead of fighting torch's hardcoded path.
+$env:LIB = "$envLibrary\lib;$env:LIB"
+$env:INCLUDE = "$envLibrary\include;$env:INCLUDE"
+# nvcc hard-rejects any MSVC host compiler newer than its own whitelist (e.g.
+# a brand-new Visual Studio release nvcc predates), even though it usually
+# compiles fine in practice. NVCC_APPEND_FLAGS is nvcc's own env var for
+# this (mirrors NVCC_PREPEND_FLAGS=-ccbin on the Linux side), so every nvcc
+# invocation gets the escape hatch nvcc's own error message recommends.
+$env:NVCC_APPEND_FLAGS = "-allow-unsupported-compiler"
 
 Write-Host ""
 Write-Host "=== 6/7: 安裝 Python 套件與編譯 CUDA 算子 ==="
