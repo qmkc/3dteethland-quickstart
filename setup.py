@@ -1,3 +1,5 @@
+import sys
+
 from setuptools import setup
 from torch.utils.cpp_extension import BuildExtension, CUDAExtension
 
@@ -22,7 +24,9 @@ setup(
             'src/neighbors/knn_query/knn_query.cu',
             'src/neighbors/knn_query/knn_query_cuda.cu',
         ],
-        runtime_library_dirs=['/usr/local/lib'],
+        # rpath is a Linux/macOS linker concept; MSVC's linker has no equivalent and
+        # setuptools aborts the Windows build if this is set at all.
+        runtime_library_dirs=[] if sys.platform == 'win32' else ['/usr/local/lib'],
     )],
     cmdclass={
         'build_ext': BuildExtension,
