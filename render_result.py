@@ -3,6 +3,7 @@ single PNG per scan, similar in spirit to the 'Result' panel in docs/method.png.
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,52 @@ landmark_colors = {
     "OuterPoint": [1.0, 0.0, 1.0],
     "InnerPoint": [0.0, 1.0, 1.0],
 }
+
+
+def render_offscreen(mesh, spheres, center, eye, up, out_path):
+    """Filament offscreen renderer: headless via EGL, so Linux only."""
+    renderer = open3d.visualization.rendering.OffscreenRenderer(1600, 1200)
+    renderer.scene.set_background([1, 1, 1, 1])
+
+    mat = open3d.visualization.rendering.MaterialRecord()
+    mat.shader = "defaultLit"
+    renderer.scene.add_geometry("mesh", mesh, mat)
+    for i, s in enumerate(spheres):
+        renderer.scene.add_geometry(f"landmark_{i}", s, mat)
+
+    renderer.setup_camera(60.0, center.astype(np.float32), eye.astype(np.float32), up.astype(np.float32))
+    open3d.io.write_image(str(out_path), renderer.render_to_image())
+
+
+def render_hidden_window(mesh, spheres, center, eye, up, out_path):
+    """Legacy visualizer drawn into an invisible OpenGL window. Used where
+    Filament has no headless backend (Windows, macOS: no EGL)."""
+    vis = open3d.visualization.Visualizer()
+    if not vis.create_window(width=1600, height=1200, visible=False):
+        raise RuntimeError("could not create an OpenGL window for rendering")
+    try:
+        vis.add_geometry(mesh)
+        for s in spheres:
+            vis.add_geometry(s)
+        opt = vis.get_render_option()
+        opt.background_color = np.array([1.0, 1.0, 1.0])
+        opt.light_on = True
+
+        ctr = vis.get_view_control()
+        ctr.change_field_of_view(step=60.0 - ctr.get_field_of_view())
+        front = eye - center
+        ctr.set_lookat(center)
+        ctr.set_front(front / np.linalg.norm(front))
+        ctr.set_up(up)
+        ctr.set_zoom(0.7)
+
+        vis.poll_events()
+        vis.update_renderer()
+        img = np.asarray(vis.capture_screen_float_buffer(do_render=True))
+    finally:
+        vis.destroy_window()
+    open3d.io.write_image(str(out_path), open3d.geometry.Image((img * 255).astype(np.uint8)))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -112,27 +159,14 @@ if __name__ == "__main__":
             s.compute_vertex_normals()
             spheres.append(s)
 
-        renderer = open3d.visualization.rendering.OffscreenRenderer(1600, 1200)
-        renderer.scene.set_background([1, 1, 1, 1])
-
-        mesh_mat = open3d.visualization.rendering.MaterialRecord()
-        mesh_mat.shader = "defaultLit"
-        renderer.scene.add_geometry("mesh", mesh, mesh_mat)
-
-        sphere_mat = open3d.visualization.rendering.MaterialRecord()
-        sphere_mat.shader = "defaultLit"
-        for i, s in enumerate(spheres):
-            renderer.scene.add_geometry(f"landmark_{i}", s, sphere_mat)
-
         bbox = mesh.get_axis_aligned_bounding_box()
         center = bbox.get_center()
         extent = bbox.get_extent().max()
+        eye = center + np.array([0, 0, extent * 1.8])
+        up = np.array([0.0, 1.0, 0.0])
 
-        center32 = center.astype(np.float32)
-        eye = (center + np.array([0, 0, extent * 1.8])).astype(np.float32)
-        up = np.array([0, 1, 0], dtype=np.float32)
-        renderer.setup_camera(60.0, center32, eye, up)
-
-        img = renderer.render_to_image()
-        open3d.io.write_image(str(out_path), img)
+        if sys.platform.startswith("linux"):
+            render_offscreen(mesh, spheres, center, eye, up, out_path)
+        else:
+            render_hidden_window(mesh, spheres, center, eye, up, out_path)
         print("saved", out_path)
