@@ -141,6 +141,9 @@ fi
 
 export CXX="$CXX_BIN"
 export NVCC_PREPEND_FLAGS="-ccbin $CXX_BIN"
+# ninja lets torch.utils.cpp_extension compile pointops' .cu files in
+# parallel; without it torch falls back to distutils, one file at a time.
+pip install ninja
 pip install -v -e . --no-build-isolation
 
 echo

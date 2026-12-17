@@ -218,6 +218,9 @@ if ($isNewGpu) {
     & $envPython -m pip install -r requirements.txt
 }
 
+# ninja lets torch.utils.cpp_extension compile pointops' .cu files in
+# parallel; without it torch falls back to distutils, one file at a time.
+& $envPython -m pip install ninja
 & $envPython -m pip install -v -e . --no-build-isolation
 
 Write-Host ""
