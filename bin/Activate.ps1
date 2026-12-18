@@ -37,7 +37,8 @@ function global:deactivate ([switch]$NonDestructive) {
 deactivate -NonDestructive
 
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Definition)
-$EnvDir = Join-Path $ProjectRoot ".runtime\micromamba\envs\3dteethland"
+$RuntimeDir = Join-Path $ProjectRoot ".runtime"
+$EnvDir = Join-Path $RuntimeDir "micromamba\envs\3dteethland"
 
 if (-not (Test-Path (Join-Path $EnvDir "python.exe"))) {
     Write-Error "env not found at $EnvDir -- run .\scripts\install.bat first"
@@ -59,4 +60,6 @@ if (-not $Env:VIRTUAL_ENV_DISABLE_PROMPT) {
 }
 
 Copy-Item -Path Env:PATH -Destination Env:_OLD_VIRTUAL_PATH
-$Env:PATH = "$EnvDir\Scripts$([System.IO.Path]::PathSeparator)$EnvDir$([System.IO.Path]::PathSeparator)$Env:PATH"
+# $RuntimeDir carries the standalone micromamba.exe install.ps1 downloaded
+# (install.ps1's $MicromambaExe), separate from the env's own directory.
+$Env:PATH = "$EnvDir\Scripts$([System.IO.Path]::PathSeparator)$EnvDir$([System.IO.Path]::PathSeparator)$RuntimeDir$([System.IO.Path]::PathSeparator)$Env:PATH"

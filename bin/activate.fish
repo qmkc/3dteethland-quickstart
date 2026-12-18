@@ -36,7 +36,8 @@ end
 deactivate nondestructive
 
 set -l _repo_root (cd (dirname (status -f))/..; and pwd)
-set -gx VIRTUAL_ENV "$_repo_root/.runtime/micromamba/envs/3dteethland"
+set -l _runtime_dir "$_repo_root/.runtime"
+set -gx VIRTUAL_ENV "$_runtime_dir/micromamba/envs/3dteethland"
 set -e _repo_root
 
 if not test -x "$VIRTUAL_ENV/bin/python"
@@ -46,7 +47,9 @@ if not test -x "$VIRTUAL_ENV/bin/python"
 end
 
 set -gx _OLD_VIRTUAL_PATH $PATH
-set -gx PATH "$VIRTUAL_ENV/bin" $PATH
+# $_runtime_dir/bin carries the standalone `micromamba` launcher install.sh
+# downloaded (install.sh's MICROMAMBA_BIN), separate from the env's own bin/.
+set -gx PATH "$VIRTUAL_ENV/bin" "$_runtime_dir/bin" $PATH
 
 if set -q LD_LIBRARY_PATH
     set -gx _OLD_VIRTUAL_LD_LIBRARY_PATH $LD_LIBRARY_PATH

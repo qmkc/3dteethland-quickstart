@@ -42,18 +42,22 @@ else
 fi
 _repo_root="$(cd "$(dirname "$_self")/.." && pwd)"
 unset _self
-export VIRTUAL_ENV="$_repo_root/.runtime/micromamba/envs/3dteethland"
+_runtime_dir="$_repo_root/.runtime"
+export VIRTUAL_ENV="$_runtime_dir/micromamba/envs/3dteethland"
 unset _repo_root
 
 if [ ! -x "$VIRTUAL_ENV/bin/python" ] ; then
     echo "env not found at $VIRTUAL_ENV -- run ./scripts/install.sh first" >&2
-    unset VIRTUAL_ENV
+    unset VIRTUAL_ENV _runtime_dir
     return 1 2>/dev/null || exit 1
 fi
 
 _OLD_VIRTUAL_PATH="$PATH"
-PATH="$VIRTUAL_ENV/bin:$PATH"
+# $_runtime_dir/bin carries the standalone `micromamba` launcher install.sh
+# downloaded (install.sh's MICROMAMBA_BIN), separate from the env's own bin/.
+PATH="$VIRTUAL_ENV/bin:$_runtime_dir/bin:$PATH"
 export PATH
+unset _runtime_dir
 
 _OLD_VIRTUAL_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 LD_LIBRARY_PATH="$VIRTUAL_ENV/lib/python3.10/site-packages/torch/lib:$VIRTUAL_ENV/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
