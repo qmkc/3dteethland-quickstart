@@ -5,7 +5,7 @@
 # for other projects.
 #
 # That includes the C++ compiler (MSVC + Windows SDK) needed to build the
-# project's CUDA extension: scripts\portable_msvc.py downloads it straight
+# project's CUDA extension: scripts\lib\portable_msvc.py downloads it straight
 # from Microsoft's servers into .runtime\msvc -- no Visual Studio / Build
 # Tools install, no admin rights. Microsoft's license terms for it are shown
 # (and must be accepted) the first time. Deleting .runtime removes everything.
@@ -16,7 +16,7 @@
 # Safe to re-run: every step skips itself if already done.
 
 $ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path $PSScriptRoot -Parent
+$ProjectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $ProjectRoot
 
 function Request-Elevation {
@@ -147,7 +147,7 @@ $env:Path = "$envLibrary\bin;$envScripts;$(Join-Path $MambaRoot "envs\$EnvName")
 
 Write-Host ""
 Write-Host "=== 4/7: 安裝專案內的 C++ 編譯器 (MSVC + Windows SDK，裝在 .runtime\msvc，不是系統) ==="
-# Not Visual Studio / Build Tools: scripts\portable_msvc.py downloads the
+# Not Visual Studio / Build Tools: scripts\lib\portable_msvc.py downloads the
 # same MSVC + Windows SDK packages straight from Microsoft's servers and just
 # unpacks them under .runtime\msvc -- no VS Installer, no admin/UAC, nothing
 # registered system-wide, can't be broken by a half-finished or concurrent

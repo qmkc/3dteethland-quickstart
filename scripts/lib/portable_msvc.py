@@ -110,7 +110,7 @@ def extract_vsix(vsix: Path, dest: Path):
         for info in z.infolist():
             if not info.filename.startswith("Contents/") or info.is_dir():
                 continue
-            rel = urllib.parse.unquote(info.filename[len("Contents/"):])
+            rel = urllib.parse.unquote(info.filename[len("Contents/") :])
             out = dest / rel
             out.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as src, open(out, "wb") as dst:
@@ -129,8 +129,10 @@ def write_vcvars_stubs(dest: Path):
     for name in ("vcvarsall.bat", "vcvars64.bat"):
         f = aux / name
         if not f.exists():
-            f.write_text("@rem Placeholder for nvcc: the portable MSVC environment is already set up by install.ps1.\r\n",
-                         encoding="ascii")
+            f.write_text(
+                "@rem Placeholder for nvcc: the portable MSVC environment is already set up by install.ps1.\r\n",
+                encoding="ascii",
+            )
 
 
 def confirm_license(channel, accept: bool):
@@ -243,7 +245,10 @@ def main():
         for msi in msi_files:
             # Administrative install (/a) just unpacks the files to TARGETDIR:
             # nothing gets registered, no admin rights needed.
-            r = subprocess.run(["msiexec.exe", "/a", str(msi), "/quiet", "/qn", f"TARGETDIR={sdk_tmp}"])
+            r = subprocess.run(
+                ["msiexec.exe", "/a", str(msi), "/quiet", "/qn", f"TARGETDIR={sdk_tmp}"],
+                check=False,
+            )
             if r.returncode != 0:
                 raise SystemExit(f"解開 {msi.name} 失敗 (msiexec 代碼 {r.returncode})")
         shutil.move(str(sdk_tmp / "Windows Kits"), str(staging / "Windows Kits"))
@@ -253,7 +258,10 @@ def main():
         msvc_root = staging / "VC" / "Tools" / "MSVC"
         msvc_full = max((d.name for d in msvc_root.iterdir() if d.is_dir()), key=ver_key)
         sdk_inc = staging / "Windows Kits" / "10" / "Include"
-        sdk_full = max((d.name for d in sdk_inc.iterdir() if d.is_dir() and d.name.startswith("10.")), key=ver_key)
+        sdk_full = max(
+            (d.name for d in sdk_inc.iterdir() if d.is_dir() and d.name.startswith("10.")),
+            key=ver_key,
+        )
 
         # The SDK MSIs carry libs/tools for every architecture; only x64 is
         # used here, the rest is ~600 MB of dead weight.
@@ -274,7 +282,10 @@ def main():
         if dest.exists():
             for child in dest.iterdir():
                 if child.name != "_downloads":
-                    shutil.rmtree(child) if child.is_dir() else child.unlink()
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
         dest.mkdir(parents=True, exist_ok=True)
         for child in staging.iterdir():
             shutil.move(str(child), str(dest / child.name))
@@ -310,6 +321,7 @@ def main():
     if not (vc / "bin" / f"Host{HOST}" / TARGET / "cl.exe").exists():
         raise SystemExit("安裝結果找不到 cl.exe")
     write_vcvars_stubs(dest)
+
     # Downloads are only needed to (re)build this folder; drop them to save space.
     shutil.rmtree(dl, ignore_errors=True)
     env_file.write_text(json.dumps(env, indent=2), encoding="utf-8")

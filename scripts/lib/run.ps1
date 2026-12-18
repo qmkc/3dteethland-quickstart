@@ -1,9 +1,9 @@
 ﻿# One-click run (Windows): executes inference on the quickstart sample scan
 # and renders the result to a PNG under quickstart\output\, using the isolated
-# environment install.ps1 set up under .\.runtime\. Run .\scripts\install.ps1 first if you haven't.
+# environment install.ps1 set up under .\.runtime\. Run .\scripts\install.bat first if you haven't.
 
 $ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path $PSScriptRoot -Parent
+$ProjectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $ProjectRoot
 
 $MambaRoot = Join-Path $ProjectRoot ".runtime\micromamba"

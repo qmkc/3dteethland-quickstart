@@ -1,10 +1,10 @@
 ﻿# Pulls the latest code from the repo.
 #
 # Usage (PowerShell):
-#   .\scripts\update.ps1
+#   .\scripts\update.bat
 
 $ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path $PSScriptRoot -Parent
+$ProjectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $ProjectRoot
 
 $RepoUrl = "https://github.com/qmkc/3dteethland-quickstart.git"
