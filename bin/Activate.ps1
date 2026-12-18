@@ -4,9 +4,9 @@ Activate the micromamba env that .\scripts\install.bat set up under
 .\.runtime\, for the current PowerShell session.
 
 .Description
-Pushes the env's python.exe (and its Scripts\ dir) to the front of
-$Env:PATH and sets the prompt to show you're in it. Mirrors venv's own
-Activate.ps1 (see .venv\Scripts\Activate.ps1) -- deactivate the same way,
+Pushes the env's Library\bin, Scripts\, python.exe, and .runtime dir to the
+front of $Env:PATH and sets the prompt to show you're in it. Mirrors venv's
+own Activate.ps1 (see .venv\Scripts\Activate.ps1) -- deactivate the same way,
 by running `deactivate`.
 #>
 
@@ -24,6 +24,9 @@ function global:deactivate ([switch]$NonDestructive) {
     if (Test-Path -Path Env:VIRTUAL_ENV) {
         Remove-Item -Path Env:VIRTUAL_ENV
     }
+    if (Test-Path -Path Env:MAMBA_ROOT_PREFIX) {
+        Remove-Item -Path Env:MAMBA_ROOT_PREFIX
+    }
     if (Test-Path -Path Env:VIRTUAL_ENV_PROMPT) {
         Remove-Item -Path Env:VIRTUAL_ENV_PROMPT
     }
@@ -38,7 +41,8 @@ deactivate -NonDestructive
 
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Definition)
 $RuntimeDir = Join-Path $ProjectRoot ".runtime"
-$EnvDir = Join-Path $RuntimeDir "micromamba\envs\3dteethland"
+$MambaRoot = Join-Path $RuntimeDir "micromamba"
+$EnvDir = Join-Path $MambaRoot "envs\3dteethland"
 
 if (-not (Test-Path (Join-Path $EnvDir "python.exe"))) {
     Write-Error "env not found at $EnvDir -- run .\scripts\install.bat first"
@@ -47,6 +51,7 @@ if (-not (Test-Path (Join-Path $EnvDir "python.exe"))) {
 }
 
 $env:VIRTUAL_ENV = $EnvDir
+$env:MAMBA_ROOT_PREFIX = $MambaRoot
 
 if (-not $Env:VIRTUAL_ENV_DISABLE_PROMPT) {
     function global:_OLD_VIRTUAL_PROMPT { "" }
@@ -62,4 +67,5 @@ if (-not $Env:VIRTUAL_ENV_DISABLE_PROMPT) {
 Copy-Item -Path Env:PATH -Destination Env:_OLD_VIRTUAL_PATH
 # $RuntimeDir carries the standalone micromamba.exe install.ps1 downloaded
 # (install.ps1's $MicromambaExe), separate from the env's own directory.
-$Env:PATH = "$EnvDir\Scripts$([System.IO.Path]::PathSeparator)$EnvDir$([System.IO.Path]::PathSeparator)$RuntimeDir$([System.IO.Path]::PathSeparator)$Env:PATH"
+$Sep = [System.IO.Path]::PathSeparator
+$Env:PATH = "$EnvDir\Library\bin$Sep$EnvDir\Scripts$Sep$EnvDir$Sep$RuntimeDir$Sep$Env:PATH"

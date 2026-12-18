@@ -26,6 +26,7 @@ function deactivate -d "Exit the 3dteethland env and return to normal shell envi
     end
 
     set -e VIRTUAL_ENV
+    set -e MAMBA_ROOT_PREFIX
     set -e VIRTUAL_ENV_PROMPT
     if test "$argv[1]" != "nondestructive"
         functions -e deactivate
@@ -38,11 +39,13 @@ deactivate nondestructive
 set -l _repo_root (cd (dirname (status -f))/..; and pwd)
 set -l _runtime_dir "$_repo_root/.runtime"
 set -gx VIRTUAL_ENV "$_runtime_dir/micromamba/envs/3dteethland"
+set -gx MAMBA_ROOT_PREFIX "$_runtime_dir/micromamba"
 set -e _repo_root
 
 if not test -x "$VIRTUAL_ENV/bin/python"
     echo "env not found at $VIRTUAL_ENV -- run ./scripts/install.sh first" >&2
     set -e VIRTUAL_ENV
+    set -e MAMBA_ROOT_PREFIX
     exit 1
 end
 

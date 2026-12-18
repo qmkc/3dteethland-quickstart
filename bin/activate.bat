@@ -7,6 +7,7 @@ rem .\.runtime\.
 
 set "_REPO_ROOT=%~dp0.."
 set "VIRTUAL_ENV=%_REPO_ROOT%\.runtime\micromamba\envs\3dteethland"
+set "MAMBA_ROOT_PREFIX=%_REPO_ROOT%\.runtime\micromamba"
 set "_RUNTIME_DIR=%_REPO_ROOT%\.runtime"
 set "_REPO_ROOT="
 
@@ -28,7 +29,7 @@ rem %_RUNTIME_DIR% carries the standalone micromamba.exe install.ps1
 rem downloaded, separate from the env's own Scripts\. %~dp0 (this bin\
 rem folder) goes on PATH too, so "deactivate" (bin\deactivate.bat) is a
 rem plain command once activated, matching bin\activate / Activate.ps1.
-set "PATH=%VIRTUAL_ENV%\Scripts;%VIRTUAL_ENV%;%_RUNTIME_DIR%;%~dp0;%PATH%"
+set "PATH=%VIRTUAL_ENV%\Library\bin;%VIRTUAL_ENV%\Scripts;%VIRTUAL_ENV%;%_RUNTIME_DIR%;%~dp0;%PATH%"
 set "_RUNTIME_DIR="
 
 set "VIRTUAL_ENV_PROMPT=(3dteethland) "
