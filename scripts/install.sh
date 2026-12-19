@@ -149,17 +149,17 @@ pip install ninja
 # at roughly one job per 3 GB currently available (MAX_JOBS is the knob
 # torch.utils.cpp_extension passes to ninja); a user-set MAX_JOBS wins.
 if [ -z "${MAX_JOBS:-}" ]; then
-    CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-    if [ -r /proc/meminfo ]; then
-        # MemAvailable (Linux >= 3.14), else MemFree as a conservative fallback
-        AVAIL_GB=$(awk '/^MemAvailable:/ {a=$2} /^MemFree:/ {f=$2} END {print int((a ? a : f) / 1048576)}' /proc/meminfo)
-    else
-        AVAIL_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824 / 2 ))
-    fi
-    JOBS=$(( ${AVAIL_GB:-0} / 3 ))
-    [ "$JOBS" -gt "$CORES" ] && JOBS=$CORES
-    [ "$JOBS" -lt 1 ] && JOBS=1
-    export MAX_JOBS=$JOBS
+  CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+  if [ -r /proc/meminfo ]; then
+    # MemAvailable (Linux >= 3.14), else MemFree as a conservative fallback
+    AVAIL_GB=$(awk '/^MemAvailable:/ {a=$2} /^MemFree:/ {f=$2} END {print int((a ? a : f) / 1048576)}' /proc/meminfo)
+  else
+    AVAIL_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824 / 2 ))
+  fi
+  JOBS=$(( ${AVAIL_GB:-0} / 3 ))
+  [ "$JOBS" -gt "$CORES" ] && JOBS=$CORES
+  [ "$JOBS" -lt 1 ] && JOBS=1
+  export MAX_JOBS=$JOBS
 fi
 echo "Parallel build jobs MAX_JOBS=$MAX_JOBS (based on available memory)"
 pip install -v -e . --no-build-isolation
