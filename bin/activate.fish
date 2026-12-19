@@ -36,7 +36,7 @@ end
 # Unset irrelevant variables.
 deactivate nondestructive
 
-set -l _repo_root (cd (dirname (status -f))/..; and pwd)
+set -l _repo_root (path resolve (status dirname)/..)
 set -l _runtime_dir "$_repo_root/.runtime"
 set -gx VIRTUAL_ENV "$_runtime_dir/micromamba/envs/3dteethland"
 set -gx MAMBA_ROOT_PREFIX "$_runtime_dir/micromamba"
