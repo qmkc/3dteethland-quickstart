@@ -1,5 +1,6 @@
-"""Render our own infer.py output (instances + FDI labels + landmarks) as a
-single PNG per scan, similar in spirit to the 'Result' panel in docs/method.png."""
+"""Render our own infer.py output (instances + FDI labels, plus
+landmarks with --landmarks) as a single PNG per scan, similar in spirit to the 'Result' panel in docs/method.png.
+"""
 
 import argparse
 import json
@@ -55,8 +56,13 @@ def render_offscreen(mesh, spheres, center, eye, up, out_path):
     mat = open3d.visualization.rendering.MaterialRecord()
     mat.shader = "defaultLit"
     renderer.scene.add_geometry("mesh", mesh, mat)
-    for i, s in enumerate(spheres):
-        renderer.scene.add_geometry(f"landmark_{i}", s, mat)
+    # One merged mesh rather than one geometry per landmark: Filament segfaults
+    # in render_to_image() with a few thousand separate geometries.
+    if spheres:
+        landmarks = open3d.geometry.TriangleMesh()
+        for s in spheres:
+            landmarks += s
+        renderer.scene.add_geometry("landmarks", landmarks, mat)
 
     renderer.setup_camera(60.0, center.astype(np.float32), eye.astype(np.float32), up.astype(np.float32))
     open3d.io.write_image(str(out_path), renderer.render_to_image())
@@ -105,6 +111,11 @@ if __name__ == "__main__":
         default=None,
         help="scan stem to render, e.g. 01F4JV8X_upper " "(default: render every scan found under --out-dir)",
     )
+    parser.add_argument(
+        "--landmarks",
+        action="store_true",
+        help="also draw the predicted landmarks as colored spheres",
+    )
     args = parser.parse_args()
 
     out_dir = args.out_dir
@@ -121,8 +132,10 @@ if __name__ == "__main__":
         seg_file = scan_dir / f"{stem}.json"
         kpt_file = scan_dir / f"{stem}__kpt.json"
 
-        if not seg_file.exists() or not kpt_file.exists():
-            print(f"Skipping {stem}: missing {seg_file.name if not seg_file.exists() else kpt_file.name}")
+        needed = [seg_file, kpt_file] if args.landmarks else [seg_file]
+        missing = [f.name for f in needed if not f.exists()]
+        if missing:
+            print(f"Skipping {stem}: missing {', '.join(missing)}")
             continue
 
         out_path = scan_dir / f"{stem}_render.png"
@@ -149,10 +162,10 @@ if __name__ == "__main__":
             colors[instances == inst] = palette[inst % palette.shape[0]].numpy()
         mesh.vertex_colors = open3d.utility.Vector3dVector(colors / 255)
 
-        kpt = json.loads(kpt_file.read_text(encoding="utf-8"))
+        objects = json.loads(kpt_file.read_text(encoding="utf-8"))["objects"] if args.landmarks else []
 
         spheres = []
-        for obj in kpt["objects"]:
+        for obj in objects:
             s = open3d.geometry.TriangleMesh.create_sphere(radius=0.4)
             s.translate(obj["coord"])
             s.paint_uniform_color(landmark_colors.get(obj["class"], [0, 0, 0]))
