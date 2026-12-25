@@ -58,7 +58,6 @@ pip install -v -e .
 ```
 
 > **`ModuleNotFoundError: No module named 'pkg_resources'` when importing `pytorch_lightning`:** the pinned `pytorch-lightning==2.3.3` still does `import pkg_resources`, which newer `setuptools` (≥81) no longer ships. Fix with `pip install "setuptools<81"` before/after installing `requirements.txt`.
-
 > **Very new GPUs (e.g. RTX 50-series / Blackwell, `sm_120`):** the pinned `torch==2.3.0+cu121` has no kernels for these architectures. Install a newer `torch`/`torchvision`/`torchaudio` build (e.g. the `cu128` wheels) and a matching `torch_scatter` from the [PyG wheel index](https://data.pyg.org/whl/) instead. When compiling the Cuda kernels, if your system `nvcc` doesn't recognize your GPU's architecture yet, build with `TORCH_CUDA_ARCH_LIST="9.0+PTX"` (or whatever the highest architecture your `nvcc` supports is) — the driver JIT-compiles the embedded PTX forward-compatibly at runtime. If `nvcc` rejects your system's default `g++` as too new, point it at an older one it does support, e.g. `CXX=/usr/bin/g++-12 NVCC_PREPEND_FLAGS='-ccbin /usr/bin/g++-12' pip install -v -e . --no-build-isolation`.
 
 ## Inference
@@ -75,13 +74,30 @@ python infer.py landmarks --devices DEVICES
 
 where `DEVICES` can be set to use multiple GPUs for inference. By default (`out_dir: ''`), the tooth instance segmentations are saved next to the scan as `STEM_(lower|upper).json` and the detected landmarks are saved next to the scan as `STEM_(lower|upper)__kpt.json`, **overwriting** any file already there with that name (e.g. ground-truth annotations shipped with a dataset). Set `out_dir` in the config to a different directory to write the predictions there instead and leave the input data untouched.
 
+### 分牙 (一次匯入多筆 STL，輸出每顆牙齒)
+
+把牙模 STL 放進同一個資料夾（檔名需為 `STEM_lower.stl` 或 `STEM_upper.stl`），執行：
+
+```bash
+./scripts/run_with_split.sh --input input --out-dir output   # Linux；Windows: .\scripts\run_with_split.bat --input input --out-dir output
+# 不給參數時預設 input -> output；原本的 run.sh / run.bat（範例掃描檔 + 渲染圖）不受影響
+```
+
+輸出每筆一個資料夾，內含每顆牙齒的分牙模型，最後印出完整執行時間與平均每筆時間：
+
+```
+output/
+  01_O52P1SZT_lower/FDI_31.stl, FDI_32.stl, ...
+  02_ODC3F7X8_lower/...
+```
+
 ### Quick test with public sample data
 
 Don't have any scans handy? See [`quickstart/README.md`](quickstart/README.md) for a small, fully public sample scan (no login or data-use agreement needed) and a ready-made config (`teethland/config/config_local.yaml`) that writes predictions to `quickstart/output/` instead of overwriting the input.
 
 ## Cite
 
-```
+```bibtex
 @inproceedings{toothinstancenet,
   title = {ToothInstanceNet: Comprehensive Information from Intra-oral Scans by Integration of Large-Context and High-Resolution Predictions},
   booktitle = {Supervised and Semi-supervised Multi-structure Segmentation and Landmark Detection in Dental Data},
@@ -93,7 +109,7 @@ Don't have any scans handy? See [`quickstart/README.md`](quickstart/README.md) f
 }
 ```
 
-```
+```bibtex
 @article{mixed_ios,
   title = {Automated detection and numbering of primary and permanent teeth in digital impressions of children using artificial intelligence},
   journal = {Journal of Dentistry},
@@ -106,7 +122,7 @@ Don't have any scans handy? See [`quickstart/README.md`](quickstart/README.md) f
 }
 ```
 
-```
+```bibtex
 @article{partial_ios,
   title = {Fully Automated Tooth Segmentation and Labeling for Both Full- and Partial-Arch Intraoral Scans Using Deep Learning},
   journal = {International Dental Journal},

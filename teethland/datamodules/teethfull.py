@@ -1,15 +1,15 @@
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import numpy as np
 import open3d
-from gco import cut_general_graph
 import torch
+from gco import cut_general_graph
 from torchtyping import TensorType
 
-from teethland import PointTensor
-from teethland.datamodules.teethinstseg import TeethInstSegDataModule
-from teethland.data.datasets import TeethSegDataset
 import teethland.data.transforms as T
+from teethland import PointTensor
+from teethland.data.datasets import TeethSegDataset
+from teethland.datamodules.teethinstseg import TeethInstSegDataModule
 from teethland.visualization import draw_point_clouds
 
 
@@ -242,10 +242,54 @@ class TeethInstFullDataModule(TeethInstSegDataModule):
 
         return landmarks
 
+    def teeth_classes_to_labels(
+        self,
+        classes: PointTensor,
+        method: Literal['argmax', 'mincost']='mincost',
+    ) -> PointTensor:
+        if self.distinguish_left_right:
+            return super().teeth_classes_to_labels(classes, method)
+
+        # The classifier only knows tooth types (central incisor, ..., second
+        # molar; third molars share the second molar class), so tell the left
+        # and right side of the arch apart here.
+        labels = []
+        for b in range(classes.batch_size):
+            mask = classes.batch_indices == b
+            types = classes.F[mask] if classes.F.ndim == 1 else classes.F[mask].argmax(-1)
+            coords = classes.C[mask]
+
+            # midline: weighted mean of the lateral position of the front teeth
+            is_incisor = torch.nonzero(types <= 1)[:, 0]
+            is_incisor = is_incisor[torch.argsort(coords[is_incisor, 1])[:4]]
+            weights = 1 - types[is_incisor].float() / 2
+            if len(is_incisor) == 0 or weights.sum() < 2:
+                zero_x = torch.zeros((), device=coords.device)
+            else:
+                zero_x = (weights * coords[is_incisor, 0]).sum() / weights.sum()
+            right = coords[:, 0] < zero_x
+
+            numbers = types.clone()
+            front_y = coords[is_incisor, 1].mean() if len(is_incisor) else coords[:, 1].min()
+            for side in (right, ~right):
+                # two teeth of the last class on one side: the rear one is the third molar
+                last = torch.nonzero(side & (types == 6))[:, 0]
+                if len(last) > 1:
+                    rear = last[torch.argmax((coords[last, 1] - front_y).abs())]
+                    numbers[rear] = 7
+
+            fdis = 11 + 20 * self.is_lower[0] + 10 * right.long() + numbers
+            labels.append(fdis)
+
+        return classes.new_tensor(features=torch.cat(labels))
+
     def setup(self, stage: Optional[str]=None):
         if stage is None or stage == 'predict':
             files = self._files('predict', exclude=[])
-            _, files = self._split(files)
+            if self.fold is not None:
+                # restrict to the validation fold; without one, predict on all
+                # files (_split would otherwise try to stratify annotations)
+                _, files = self._split(files)
             print('Total number of files:', len(files))
             self.pred_dataset = TeethSegDataset(
                 stage='predict',
