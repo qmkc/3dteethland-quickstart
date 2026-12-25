@@ -182,3 +182,5 @@ quickstart/groundtruth_backup/
 # Other branch
 /runs/
 /engine/
+
+!/scripts/lib
